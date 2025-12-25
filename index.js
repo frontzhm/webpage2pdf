@@ -91,6 +91,7 @@ function parsePageSizeFromUrl(url) {
  * @param {boolean} options.printBackground - 是否打印背景，默认 true
  * @param {string|RegExp|Array} options.ignore - 要忽略的错误（字符串、正则或数组）
  * @param {boolean} options.debug - 是否输出调试信息
+ * @param {Browser} options.browser - Puppeteer 浏览器实例（可选，如果提供则复用，否则创建新的）
  * @returns {Promise<{success: boolean, path?: string, stream?: Readable, size?: number, error?: string}>}
  */
 async function generatePdf(input, outputPath = null, options = {}) {
@@ -104,6 +105,7 @@ async function generatePdf(input, outputPath = null, options = {}) {
     printBackground = true,
     ignore = [],
     debug = false,
+    browser: providedBrowser = null,
   } = options;
 
   // 判断输入类型
@@ -113,35 +115,50 @@ async function generatePdf(input, outputPath = null, options = {}) {
   const isBuffer = Buffer.isBuffer(input);
   const isStream = input && typeof input.pipe === 'function';
 
-  let browser = null;
+  let browser = providedBrowser;
+  let shouldCloseBrowser = false;
+  let page = null;
 
   try {
-    // 1. 获取浏览器路径
-    const executablePath = await getExecutablePath();
-
-    // 2. 启动浏览器
-    browser = await puppeteer.launch({
-      executablePath: executablePath,
-      headless: true,
-      args: CHROME_ARGS,
-    });
+    // 1. 如果没有提供浏览器实例，则创建新的
+    if (!browser) {
+      const executablePath = await getExecutablePath();
+      browser = await puppeteer.launch({
+        executablePath: executablePath,
+        headless: true,
+        args: CHROME_ARGS,
+      });
+      shouldCloseBrowser = true;
+    }
 
     // 3. 处理多页面输入
     if (isArray) {
       return await generateMultiPagePdf(browser, input, outputPath, options);
     }
 
-    const page = await browser.newPage();
+    // 4. 创建新页面
+    try {
+      page = await browser.newPage();
+    } catch (error) {
+      if (shouldCloseBrowser && browser) {
+        try {
+          await browser.close();
+        } catch (closeError) {
+          // 忽略关闭错误
+        }
+      }
+      throw error;
+    }
 
-    // 4. 设置视口
+    // 5. 设置视口
     await page.setViewport({ width: 1080, height: 900, deviceScaleFactor: 1 });
 
-    // 5. 设置自定义请求头（如果有）
+    // 6. 设置自定义请求头（如果有）
     if (Object.keys(headers).length > 0) {
       await page.setExtraHTTPHeaders(headers);
     }
 
-    // 6. 处理不同类型的输入
+    // 7. 处理不同类型的输入
     if (isUrl) {
       // URL 输入
       if (verbose || debug) console.log(`正在访问: ${input}`);
@@ -173,7 +190,7 @@ async function generatePdf(input, outputPath = null, options = {}) {
       throw new Error('不支持的输入类型');
     }
 
-    // 7. 等待页面渲染（可选：等待特定元素）
+    // 8. 等待页面渲染（可选：等待特定元素）
     if (selector) {
       if (verbose || debug) console.log(`等待选择器: ${selector}`);
       try {
@@ -192,13 +209,13 @@ async function generatePdf(input, outputPath = null, options = {}) {
       await new Promise(resolve => setTimeout(resolve, waitTime));
     }
 
-    // 8. 设置媒体类型（确保样式正确）
+    // 9. 设置媒体类型（确保样式正确）
     await page.emulateMediaType('screen');
 
-    // 9. 获取页面标题（用于默认文件名）
+    // 10. 获取页面标题（用于默认文件名）
     const pageTitle = await page.title();
     
-    // 10. 如果输出路径是默认值，使用页面标题作为文件名
+    // 11. 如果输出路径是默认值，使用页面标题作为文件名
     let finalOutputPath = outputPath;
     if (outputPath === './output.pdf' || outputPath === 'output.pdf') {
       // 清理标题，移除不适合作为文件名的字符
@@ -231,7 +248,7 @@ async function generatePdf(input, outputPath = null, options = {}) {
       }
     }
 
-    // 11. 解析页面尺寸
+    // 12. 解析页面尺寸
     let finalPageSize = pageSize;
     if (isUrl) {
       const urlPageSize = parsePageSizeFromUrl(input);
@@ -242,7 +259,7 @@ async function generatePdf(input, outputPath = null, options = {}) {
 
     const pageSizeConfig = PAGE_SIZE_CONFIG[finalPageSize] || PAGE_SIZE_CONFIG.A4;
 
-    // 12. 生成 PDF
+    // 13. 生成 PDF
     if (verbose || debug) console.log(`正在生成 PDF (${finalPageSize})...`);
     const pdfConfig = {
       printBackground: printBackground,
@@ -259,11 +276,16 @@ async function generatePdf(input, outputPath = null, options = {}) {
 
     const pdfBuffer = await page.pdf(pdfConfig);
 
-    // 13. 关闭浏览器
-    await browser.close();
-    browser = null;
+    // 14. 关闭页面
+    await page.close();
 
-    // 14. 处理输出（文件或流）
+    // 15. 如果创建了浏览器实例，则关闭它
+    if (shouldCloseBrowser && browser) {
+      await browser.close();
+      browser = null;
+    }
+
+    // 16. 处理输出（文件或流）
     if (outputPath === null) {
       // 返回 Stream
       const stream = new Readable();
@@ -302,8 +324,17 @@ async function generatePdf(input, outputPath = null, options = {}) {
     }
 
   } catch (error) {
-    // 确保浏览器被关闭
-    if (browser) {
+    // 确保页面被关闭
+    if (page) {
+      try {
+        await page.close();
+      } catch (closeError) {
+        // 忽略关闭错误
+      }
+    }
+    
+    // 确保浏览器被关闭（仅当是我们创建的浏览器时）
+    if (shouldCloseBrowser && browser) {
       try {
         await browser.close();
       } catch (closeError) {

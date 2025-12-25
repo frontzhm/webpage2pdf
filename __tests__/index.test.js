@@ -1,6 +1,7 @@
 'use strict';
 
 const { generatePdf, PAGE_SIZE_CONFIG, setVerbose } = require('../index.js');
+const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
 
@@ -9,15 +10,46 @@ setVerbose(false);
 
 describe('webpage2pdf', () => {
   const testOutputDir = path.join(__dirname, '../test-output');
-  
-  // 清理测试输出目录
-  beforeAll(() => {
+  let sharedBrowser = null;
+
+  // 清理测试输出目录和启动浏览器
+  beforeAll(async () => {
     if (!fs.existsSync(testOutputDir)) {
       fs.mkdirSync(testOutputDir, { recursive: true });
     }
+
+    // 启动共享浏览器实例
+    // 优先使用系统 Chrome（macOS）
+    const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    const executablePath = fs.existsSync(chromePath) ? chromePath : puppeteer.executablePath();
+
+    sharedBrowser = await puppeteer.launch({
+      executablePath: executablePath,
+      headless: true,
+      args: [
+        '--disable-web-security',
+        '--allow-running-insecure-content',
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-gpu',
+        '--no-first-run',
+        '--hide-scrollbars',
+        '--disable-dev-shm-usage',
+        '--allow-cross-origin-auth-prompt',
+      ],
+    });
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    // 关闭共享浏览器实例
+    if (sharedBrowser) {
+      try {
+        await sharedBrowser.close();
+      } catch (error) {
+        console.error('关闭浏览器失败:', error.message);
+      }
+    }
+
     // 清理测试文件（可选）
     // fs.rmSync(testOutputDir, { recursive: true, force: true });
   });
@@ -43,6 +75,7 @@ describe('webpage2pdf', () => {
       const outputPath = path.join(testOutputDir, 'test-url.pdf');
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -52,12 +85,21 @@ describe('webpage2pdf', () => {
     }, 60000);
 
     test('应该使用页面标题作为默认文件名', async () => {
+      // 使用默认值 './output.pdf' 来触发自动文件名生成
       const result = await generatePdf('https://www.baidu.com', './output.pdf', {
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
       expect(result.title).toBeTruthy();
+      expect(result.path).toBeTruthy();
+      // 验证文件名包含页面标题和时间戳
+      expect(result.path).toMatch(/^\.\/.*_\d{12}\.pdf$/);
+      // 清理测试文件
+      if (result.path && fs.existsSync(result.path)) {
+        fs.unlinkSync(result.path);
+      }
     }, 60000);
 
     test('应该支持自定义页面尺寸', async () => {
@@ -65,6 +107,7 @@ describe('webpage2pdf', () => {
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         pageSize: 'A4_PRINT',
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -78,6 +121,7 @@ describe('webpage2pdf', () => {
           'X-Custom-Header': 'test-value',
         },
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -88,6 +132,7 @@ describe('webpage2pdf', () => {
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         selector: 'body',
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -108,6 +153,7 @@ describe('webpage2pdf', () => {
       const outputPath = path.join(testOutputDir, 'test-html.pdf');
       const result = await generatePdf(html, outputPath, {
         waitTime: 1000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -121,6 +167,7 @@ describe('webpage2pdf', () => {
       const outputPath = path.join(testOutputDir, 'test-buffer.pdf');
       const result = await generatePdf(htmlBuffer, outputPath, {
         waitTime: 1000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -132,6 +179,7 @@ describe('webpage2pdf', () => {
     test('应该能够返回 Stream', async () => {
       const result = await generatePdf('https://www.baidu.com', null, {
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -143,13 +191,11 @@ describe('webpage2pdf', () => {
 
   describe('generatePdf - 多页面合并', () => {
     test('应该能够合并多个 URL', async () => {
-      const urls = [
-        'https://www.baidu.com',
-        'https://www.baidu.com',
-      ];
+      const urls = ['https://www.baidu.com', 'https://www.baidu.com'];
       const outputPath = path.join(testOutputDir, 'test-merge.pdf');
       const result = await generatePdf(urls, outputPath, {
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -160,19 +206,29 @@ describe('webpage2pdf', () => {
 
   describe('generatePdf - 错误处理', () => {
     test('应该处理无效 URL', async () => {
-      const result = await generatePdf('invalid-url', './test-error.pdf', {
-        waitTime: 1000,
-      });
+      const result = await generatePdf(
+        'http://invalid-url-that-does-not-exist-12345.com',
+        path.join(testOutputDir, 'test-error.pdf'),
+        {
+          waitTime: 1000,
+          browser: sharedBrowser,
+        },
+      );
 
       expect(result.success).toBe(false);
       expect(result.error).toBeTruthy();
     }, 30000);
 
     test('应该支持错误忽略', async () => {
-      const result = await generatePdf('https://www.baidu.com', './test-ignore.pdf', {
-        ignore: ['timeout'],
-        waitTime: 2000,
-      });
+      const result = await generatePdf(
+        'https://www.baidu.com',
+        path.join(testOutputDir, 'test-ignore.pdf'),
+        {
+          ignore: ['timeout'],
+          waitTime: 2000,
+          browser: sharedBrowser,
+        },
+      );
 
       // 即使有可忽略的错误，也应该成功
       expect(result.success).toBe(true);
@@ -185,6 +241,7 @@ describe('webpage2pdf', () => {
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' },
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -195,6 +252,7 @@ describe('webpage2pdf', () => {
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         scale: 0.8,
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -205,6 +263,7 @@ describe('webpage2pdf', () => {
       const result = await generatePdf('https://www.baidu.com', outputPath, {
         printBackground: false,
         waitTime: 2000,
+        browser: sharedBrowser,
       });
 
       expect(result.success).toBe(true);
@@ -218,4 +277,3 @@ describe('webpage2pdf', () => {
     });
   });
 });
-

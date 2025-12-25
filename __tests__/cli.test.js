@@ -11,18 +11,29 @@ describe('CLI 命令行工具', () => {
     return new Promise((resolve, reject) => {
       const child = spawn('node', [cliPath, '--help']);
       let output = '';
+      let timeoutId;
 
       child.stdout.on('data', (data) => {
         output += data.toString();
       });
 
       child.on('close', (code) => {
+        clearTimeout(timeoutId);
         expect(output).toContain('Usage:');
         expect(output).toContain('webpage2pdf');
         resolve();
       });
 
-      child.on('error', reject);
+      child.on('error', (err) => {
+        clearTimeout(timeoutId);
+        reject(err);
+      });
+      
+      // 设置超时
+      timeoutId = setTimeout(() => {
+        child.kill();
+        reject(new Error('Test timeout'));
+      }, 5000);
     });
   });
 
@@ -30,17 +41,28 @@ describe('CLI 命令行工具', () => {
     return new Promise((resolve, reject) => {
       const child = spawn('node', [cliPath, '--version']);
       let output = '';
+      let timeoutId;
 
       child.stdout.on('data', (data) => {
         output += data.toString();
       });
 
       child.on('close', (code) => {
+        clearTimeout(timeoutId);
         expect(output.trim()).toMatch(/^\d+\.\d+\.\d+$/);
         resolve();
       });
 
-      child.on('error', reject);
+      child.on('error', (err) => {
+        clearTimeout(timeoutId);
+        reject(err);
+      });
+      
+      // 设置超时
+      timeoutId = setTimeout(() => {
+        child.kill();
+        reject(new Error('Test timeout'));
+      }, 5000);
     });
   });
 
@@ -48,18 +70,30 @@ describe('CLI 命令行工具', () => {
     return new Promise((resolve, reject) => {
       const child = spawn('node', [cliPath, 'invalid-url']);
       let errorOutput = '';
+      let timeoutId;
 
       child.stderr.on('data', (data) => {
         errorOutput += data.toString();
       });
 
       child.on('close', (code) => {
+        clearTimeout(timeoutId);
         expect(code).not.toBe(0);
-        expect(errorOutput).toContain('无效的 URL');
+        // 检查错误信息（可能包含 emoji）
+        expect(errorOutput).toMatch(/无效的 URL/);
         resolve();
       });
 
-      child.on('error', reject);
+      child.on('error', (err) => {
+        clearTimeout(timeoutId);
+        reject(err);
+      });
+      
+      // 设置超时
+      timeoutId = setTimeout(() => {
+        child.kill();
+        reject(new Error('Test timeout'));
+      }, 10000);
     });
   });
 
@@ -67,18 +101,30 @@ describe('CLI 命令行工具', () => {
     return new Promise((resolve, reject) => {
       const child = spawn('node', [cliPath, 'https://www.baidu.com', '-s', 'INVALID']);
       let errorOutput = '';
+      let timeoutId;
 
       child.stderr.on('data', (data) => {
         errorOutput += data.toString();
       });
 
       child.on('close', (code) => {
+        clearTimeout(timeoutId);
         expect(code).not.toBe(0);
-        expect(errorOutput).toContain('无效的页面尺寸');
+        // 检查错误信息（可能包含 emoji）
+        expect(errorOutput).toMatch(/无效的页面尺寸/);
         resolve();
       });
 
-      child.on('error', reject);
+      child.on('error', (err) => {
+        clearTimeout(timeoutId);
+        reject(err);
+      });
+      
+      // 设置超时
+      timeoutId = setTimeout(() => {
+        child.kill();
+        reject(new Error('Test timeout'));
+      }, 10000);
     });
   });
 });
