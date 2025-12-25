@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+
+'use strict';
+
+const { program } = require('commander');
+const path = require('path');
+const { generatePdf, PAGE_SIZE_CONFIG } = require('../index.js');
+
+// 读取 package.json 中的版本号
+const packageJson = require('../package.json');
+
+// 设置版本和描述
+program
+  .name('webpage2pdf')
+  .description('命令行工具：将网页转换为 PDF')
+  .version(packageJson.version);
+
+// 定义命令
+program
+  .argument('<url>', '要转换的网页 URL')
+  .option('-o, --output <path>', '输出文件路径（默认：使用页面标题）', './output.pdf')
+  .option('-s, --size <size>', `页面尺寸 (${Object.keys(PAGE_SIZE_CONFIG).join(', ')})`, 'A4')
+  .option('-w, --wait <ms>', '等待时间（毫秒，默认：3000）', '3000')
+  .option('--selector <selector>', '等待的选择器（可选，如：button, #content）')
+  .option('--header <key:value>', '自定义请求头（可多次使用，如：--header "Authorization:Bearer token"）', [])
+  .action(async (url, options) => {
+    try {
+      // 验证 URL
+      new URL(url);
+    } catch (error) {
+      console.error('❌ 无效的 URL:', url);
+      process.exit(1);
+    }
+
+    // 验证页面尺寸
+    if (!PAGE_SIZE_CONFIG[options.size]) {
+      console.error(`❌ 无效的页面尺寸: ${options.size}`);
+      console.error(`可用尺寸: ${Object.keys(PAGE_SIZE_CONFIG).join(', ')}`);
+      process.exit(1);
+    }
+
+    // 解析自定义请求头
+    const headers = {};
+    if (options.header && options.header.length > 0) {
+      options.header.forEach(header => {
+        const [key, ...valueParts] = header.split(':');
+        if (key && valueParts.length > 0) {
+          headers[key.trim()] = valueParts.join(':').trim();
+        }
+      });
+    }
+
+    // 生成输出路径（如果默认值，则使用 null 让 generatePdf 自动生成）
+    let outputPath = options.output === './output.pdf' ? null : options.output;
+
+    // 执行 PDF 生成
+    const result = await generatePdf(url, outputPath, {
+      pageSize: options.size,
+      waitTime: parseInt(options.wait, 10),
+      selector: options.selector || null,
+      headers: headers,
+    });
+
+    // 根据结果退出
+    process.exit(result.success ? 0 : 1);
+  });
+
+// 解析命令行参数
+program.parse();
+

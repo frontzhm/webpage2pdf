@@ -1,0 +1,9 @@
+node_modules/
+*.pdf
+test-*.pdf
+output.pdf
+*.log
+.DS_Store
+*.tgz
+test-output/
+coverage/

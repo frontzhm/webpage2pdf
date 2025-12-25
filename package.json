@@ -1,0 +1,53 @@
+{
+  "name": "webpage2pdf",
+  "version": "1.0.0",
+  "description": "Convert web pages to PDF - Command line tool and Node.js module",
+  "main": "index.js",
+  "bin": {
+    "webpage2pdf": "./bin/webpage2pdf"
+  },
+  "files": [
+    "bin",
+    "index.js",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:cli": "node bin/webpage2pdf https://www.baidu.com",
+    "prepublishOnly": "pnpm test"
+  },
+  "keywords": [
+    "pdf",
+    "puppeteer",
+    "cli",
+    "web-to-pdf",
+    "html-to-pdf",
+    "convert",
+    "webpage",
+    "screenshot"
+  ],
+  "author": "",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/frontzhm/webpage2pdf.git"
+  },
+  "bugs": {
+    "url": "https://github.com/frontzhm/webpage2pdf/issues"
+  },
+  "homepage": "https://github.com/frontzhm/webpage2pdf#readme",
+  "dependencies": {
+    "commander": "^11.1.0",
+    "puppeteer": "^24.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}

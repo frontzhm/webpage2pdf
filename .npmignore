@@ -1,0 +1,13 @@
+node_modules/
+*.pdf
+test-output.pdf
+output.pdf
+*.log
+.DS_Store
+.gitignore
+pnpm-lock.yaml
+.npmrc
+__tests__/
+vitest.config.mjs
+coverage/
+
